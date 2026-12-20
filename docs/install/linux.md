@@ -2,7 +2,7 @@
 
 > **초안입니다.** 아직 앱 코드가 없어서, 이미지 이름, 환경 변수 이름, 첫 실행 화면처럼 코드에 달린 부분은 바뀔 수 있습니다. 그런 부분은 **[초안]** 으로 표시했습니다.
 >
-> 시놀로지에서 Container Manager를 쓸 수 없거나, 미니 PC를 따로 두는 경우(설계 문서 10.2 B안)를 위한 안내입니다. 시놀로지에 바로 설치한다면 [시놀로지 설치 안내](synology.md)를 보세요. 설계 배경은 [설계 문서 10.5절](../design.md#105-컨테이너-구성과-마운트-경로)에 있습니다.
+> 시놀로지에서 Container Manager를 쓸 수 없거나, 미니 PC를 따로 두는 경우(설계 문서 10.2 B안)를 위한 안내입니다. 시놀로지에 바로 설치한다면 [시놀로지 설치 안내](synology.md)를 보세요. 설계 배경은 [설계 문서 10.5절](../design.md#105-컨테이너-구성과-마운트-경로)에 있습니다. 이 안내는 설계 문서 v0.7 기준입니다.
 
 명령은 Ubuntu 24.04 / Debian 12 기준입니다. `$`로 시작하는 줄은 터미널에 입력하는 명령입니다(`$`는 빼고 입력).
 
@@ -16,6 +16,7 @@
 | 서버 내부 IP 고정 | 공유기의 "DHCP 고정 할당" 사용 |
 | 랜 포트 2개 (권장) | 카메라 전용 망(구성 A) |
 | 녹화를 NAS에 둘지, 서버 디스크에 둘지 | 4단계가 달라짐 |
+| 시간 동기화 | `timedatectl`에서 "System clock synchronized: yes". 시간이 틀리면 2단계 인증(OTP), 인증서, 녹화 시각이 모두 틀어짐 |
 
 예시 값입니다. 내 환경에 맞게 바꿔 읽으세요.
 
@@ -56,9 +57,10 @@ uid=998(camsvc) gid=998(camsvc) groups=998(camsvc)
 **데이터 폴더는 반드시 서버 자체 디스크에 둡니다.** DB(SQLite)를 NFS나 SMB 같은 네트워크 폴더에 두면 잠금이 깨져 DB가 손상될 수 있습니다.
 
 ```sh
-$ sudo mkdir -p /srv/in-house-camera/data/{go2rtc,wireguard,compose}
+$ sudo mkdir -p /srv/in-house-camera/data/{go2rtc,wireguard}
 $ sudo chown -R camsvc:camsvc /srv/in-house-camera/data
 $ sudo chmod 750 /srv/in-house-camera/data
+$ sudo mkdir -p /srv/in-house-camera/compose          # compose 파일은 데이터 폴더 밖 (root 소유)
 ```
 
 `secrets/` 등 나머지 하위 폴더는 camserver가 첫 실행 때 알맞은 권한으로 만듭니다 **[초안]**.
@@ -76,6 +78,8 @@ $ sudo chmod 750 /srv/in-house-camera/recordings
 ```
 
 ### 4-B. 시놀로지 NAS에 녹화 (NFS)
+
+> **보안 주의:** NFS 기본 방식(`sys`)은 보낸 주소와 사용자 번호를 그대로 믿습니다. 같은 망에서 서버 주소(`192.168.0.20`)를 사칭할 수 있는 사람은 녹화 폴더를 붙여 읽고 지울 수 있습니다(설계 문서 7.7 ⑥). 미니 PC와 NAS를 별도 랜 선으로 직접 잇거나, 계정과 암호화를 쓰는 SMB 3로 붙이는 방법을 검토 중입니다(설계 문서 16장 열린 질문 9).
 
 **시놀로지 쪽:**
 
@@ -109,7 +113,15 @@ $ sudo -u camsvc touch /srv/in-house-camera/recordings/.write-test && echo OK
 $ sudo rm /srv/in-house-camera/recordings/.write-test
 ```
 
-`OK`가 나오면 됩니다. NFS가 끊겼을 때 녹화가 서버 디스크에 잠시 쌓이는 동작은 설계 문서 10.2를 참고하세요 **[초안]**.
+`OK`가 나오면 됩니다.
+
+**녹화 버퍼 (NFS를 쓸 때 필수):** 녹화는 먼저 서버 디스크의 버퍼에 쓰고, 완성된 조각을 camserver가 NAS로 옮깁니다. NFS가 끊겨도 녹화가 멈추지 않게 하기 위해서입니다(설계 문서 10.2). 버퍼는 반드시 서버 자체 디스크에 둡니다.
+
+```sh
+$ sudo mkdir -p /srv/in-house-camera/buffer
+$ sudo chown camsvc:camsvc /srv/in-house-camera/buffer
+$ sudo chmod 750 /srv/in-house-camera/buffer
+```
 
 ---
 
@@ -137,7 +149,17 @@ $ sudo rm /srv/in-house-camera/recordings/.write-test
    $ sysctl net.ipv4.ip_forward
    ```
 
-   > Docker가 이 값을 1로 바꿀 수 있습니다. 6단계의 방화벽 규칙으로 두 망 사이 전달을 막습니다.
+   > Docker를 설치하면 이 값이 1로 바뀌는 것이 정상입니다. 그래서 6단계의 방화벽 규칙(`ufw route deny`)으로 두 망 사이 전달을 막습니다.
+
+4. **카메라 망 시간 서버:** 카메라 망에는 인터넷이 없어 카메라 시계가 어긋납니다. 서버를 시간 서버로 씁니다(chrony 예시).
+
+   ```sh
+   $ sudo apt install -y chrony
+   $ echo "allow 192.168.50.0/24" | sudo tee /etc/chrony/conf.d/camera-net.conf
+   $ sudo systemctl restart chrony
+   ```
+
+   camserver는 카메라를 등록할 때 지원하는 카메라의 시간 서버를 `192.168.50.2`로 설정합니다 **[초안]**.
 
 ---
 
@@ -146,23 +168,25 @@ $ sudo rm /srv/in-house-camera/recordings/.write-test
 ```sh
 $ sudo ufw default deny incoming
 $ sudo ufw allow from 192.168.0.0/24 to any port 22 proto tcp          # SSH (관리 PC 대역)
-$ sudo ufw allow from 192.168.0.0/24 to any port 443 proto tcp         # 웹앱
+$ sudo ufw allow from 192.168.0.0/24 to any port 8443 proto tcp        # 웹앱
 $ sudo ufw allow from 192.168.0.0/24 to any port 8555                  # WebRTC (TCP·UDP)
-$ sudo ufw allow from 192.168.50.0/24 to any port 443 proto tcp        # 휴대폰 카메라 송출
+$ sudo ufw allow from 192.168.50.0/24 to any port 8443 proto tcp       # 휴대폰 카메라 송출
 $ sudo ufw allow from 192.168.50.0/24 to any port 8555
+$ sudo ufw allow from 192.168.50.0/24 to any port 123 proto udp        # 카메라 망 시간 서버
+$ sudo ufw allow from 192.168.50.0/24 to any port 37020 proto udp      # ONVIF 검색 응답 [초안: 실제 포트는 설정 화면에 표시]
 $ sudo ufw route deny from 192.168.50.0/24 to 192.168.0.0/24          # 카메라 망 → 기존 망 전달 금지
 $ sudo ufw route deny from 192.168.0.0/24 to 192.168.50.0/24          # 기존 망 → 카메라 망 전달 금지
 $ sudo ufw enable
 ```
 
-- 공유기 WireGuard 모드라면 WireGuard 대역(예: `10.6.0.0/24`)도 443과 8555를 허용합니다.
-- 앱 관리 WireGuard 모드라면 `sudo ufw allow 51820/udp`와, WireGuard 대역(앱이 정한 값) 허용을 추가합니다.
+- 공유기 WireGuard 모드라면 WireGuard 대역(예: `10.6.0.0/24`)도 8443과 8555를 허용합니다. 공유기가 VPN 단말 주소를 공유기 주소로 바꿔 넘긴다면 이미 `192.168.0.0/24` 규칙에 들어갑니다.
+- 앱 관리 WireGuard 모드라면 `sudo ufw allow 51820/udp`와, WireGuard 대역(앱이 정한 값)에서 8443·8555 허용을 추가합니다. 터널에서 다른 기기로의 전달은 WireGuard 컨테이너가 막습니다(설계 문서 7.2).
 
 ---
 
 ## 7. docker-compose.yml **[초안]**
 
-`/srv/in-house-camera/data/compose/docker-compose.yml`:
+`/srv/in-house-camera/compose/docker-compose.yml`:
 
 ```yaml
 name: in-house-camera
@@ -176,18 +200,20 @@ services:
     user: "998:998"                       # camsvc의 UID:GID
     environment:
       TZ: Asia/Seoul
-      CAMSERVER_HTTPS_PORT: "443"
+      CAMSERVER_HTTPS_PORT: "8443"
       CAMSERVER_DATA_DIR: /data
       CAMSERVER_RECORDINGS_DIR: /recordings
+      # CAMSERVER_BUFFER_DIR: /buffer     # 4-B(NFS)일 때만 주석 해제
       CAMSERVER_ADMIN_LISTEN: "192.168.0.20"
       CAMSERVER_CAMERA_LISTEN: "192.168.50.2"
       CAMSERVER_GO2RTC_URL: http://127.0.0.1:1984
       CAMSERVER_LOG_LEVEL: info
-    cap_add:
-      - NET_BIND_SERVICE                  # root가 아닌 사용자로 443 사용
+    cap_drop: [ALL]                       # 리눅스 권한 모두 버림 (1024 이상 포트만 씀)
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - /srv/in-house-camera/data:/data
       - /srv/in-house-camera/recordings:/recordings
+      # - /srv/in-house-camera/buffer:/buffer   # 4-B(NFS)일 때만 주석 해제
     depends_on:
       - go2rtc
 
@@ -197,8 +223,19 @@ services:
     restart: unless-stopped
     network_mode: host
     user: "998:998"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       TZ: Asia/Seoul
+    # 두 번째 -config(한 줄 설정)가 설정 파일보다 우선합니다. 관리 API와 내부 RTSP를
+    # 서버 안(127.0.0.1)에만 열고, 실행할 수 있는 프로그램을 ffmpeg로 제한합니다.
+    # 이 줄은 지우거나 고치지 마세요. [초안] 허용 경로는 구현하면서 확정
+    command:
+      - go2rtc
+      - -config
+      - /config/go2rtc.yaml
+      - -config
+      - '{"api":{"listen":"127.0.0.1:1984","allow_paths":["/api","/api/streams","/api/webrtc","/api/ws","/api/frame.jpeg"]},"rtsp":{"listen":"127.0.0.1:8554"},"exec":{"allow_paths":["ffmpeg"]}}'
     volumes:
       - /srv/in-house-camera/data/go2rtc:/config
 
@@ -216,20 +253,20 @@ services:
   #     - /srv/in-house-camera/data/wireguard:/config
 ```
 
-> 443 대신 8443 같은 1024 이상 포트를 쓰면 `cap_add: NET_BIND_SERVICE` 줄은 필요 없습니다. 이 경우 6단계 방화벽의 443도 같은 포트로 바꿉니다.
+> **왜 443이 아니라 8443인가:** 컨테이너를 root가 아닌 사용자로 돌리면서 host 네트워크를 쓰면, `cap_add: NET_BIND_SERVICE`를 넣어도 1024 미만 포트(443)를 열 수 없습니다. 권한이 실행 파일에 따로 주어져야 하기 때문입니다. 그래서 시놀로지와 같은 8443을 씁니다. 주소는 `https://192.168.0.20:8443`입니다.
 
 ---
 
 ## 8. 시작과 첫 접속
 
 ```sh
-$ cd /srv/in-house-camera/data/compose
+$ cd /srv/in-house-camera/compose
 $ sudo docker compose up -d
 $ sudo docker compose ps
-$ sudo docker compose logs camserver | grep "setup code"     # [초안] 첫 실행 코드
+$ sudo docker compose logs camserver | grep -E "setup code|fingerprint"     # [초안] 첫 실행 코드와 임시 인증서 지문
 ```
 
-브라우저에서 `https://192.168.0.20`으로 접속해 설치 마법사를 진행합니다. 순서는 [시놀로지 안내 8단계](synology.md#8-첫-접속과-설치-마법사)와 같습니다.
+브라우저에서 `https://192.168.0.20:8443`으로 접속해 설치 마법사를 진행합니다. 순서는 [시놀로지 안내 8단계](synology.md#8-첫-접속과-설치-마법사)와 같습니다.
 
 ---
 
@@ -237,15 +274,15 @@ $ sudo docker compose logs camserver | grep "setup code"     # [초안] 첫 실�
 
 [시놀로지 안내 9단계](synology.md#9-외부-접속-설정-둘-중-하나)와 같습니다. 차이점만 적습니다.
 
-- **앱 관리 모드:** compose의 `wireguard` 주석을 풀고 `sudo docker compose up -d`. 공유기에서 UDP `51820` → `192.168.0.20`으로 포워딩.
-- **공유기 모드:** 공유기 연결별 허용 주소를 `192.168.0.20/32` 하나로.
+- **앱 관리 모드:** compose의 `wireguard` 주석을 풀고 `sudo docker compose up -d`. 공유기에서 UDP `51820` → `192.168.0.20`으로 포워딩. 일반 리눅스에는 보통 `/dev/net/tun`이 있어 시놀로지의 TUN 준비 단계는 필요 없습니다(`ls -l /dev/net/tun`으로 확인).
+- **공유기 모드:** 단말 설정의 허용 주소를 `192.168.0.20/32` 하나로 두면 편하지만 보안 장치는 아닙니다(시놀로지 안내 9-A의 2번).
 
 ---
 
 ## 10. 업데이트 **[초안]**
 
 ```sh
-$ cd /srv/in-house-camera/data/compose
+$ cd /srv/in-house-camera/compose
 # docker-compose.yml에서 이미지 태그를 새 버전으로 수정한 뒤
 $ sudo docker compose pull
 $ sudo docker compose up -d
@@ -272,22 +309,25 @@ $ sudo crontab -e
 ```
 
 ```
-0 3 * * * tar -C /srv/in-house-camera -czf - --exclude=data/logs --exclude=data/go2rtc data | gpg --batch --symmetric --passphrase-file /root/.camera-backup-pass -o /mnt/nas-backup/camera-data-$(date +\%F).tar.gz.gpg
+0 4 * * * tar -C /srv/in-house-camera -czf - --exclude=data/logs --exclude=data/go2rtc data compose | gpg --batch --symmetric --passphrase-file /root/.camera-backup-pass -o /mnt/nas-backup/camera-data-$(date +\%F).tar.gz.gpg
 ```
 
 - `/root/.camera-backup-pass`에 긴 암호를 넣고 `chmod 600`으로 둡니다. 이 암호는 서버 밖에도 안전하게 적어 둡니다.
-- 실행 중인 DB를 그대로 복사하면 드물게 깨진 사본이 될 수 있어서, camserver가 만든 `data/backups/` 안의 최신 DB 백업이 함께 들어가도록 했습니다 **[초안]**.
+- 실행 중인 DB를 그대로 복사하면 깨진 사본이 될 수 있습니다. 복원에 쓰는 것은 camserver가 매일 만드는 `data/backups/` 안의 파일(설치 마법사에서 정한 **백업 암호**로 암호화)이고, 위 명령은 그 파일을 서버 밖으로 옮기는 역할입니다. camserver 백업이 끝난 뒤에 돌도록 시각을 잡습니다 **[초안]**.
 
 ### 복원
 
 ```sh
+$ cd /srv/in-house-camera/compose
 $ sudo docker compose down
 $ gpg --decrypt camera-data-2026-12-20.tar.gz.gpg | sudo tar -C /srv/in-house-camera -xzf -
 $ sudo chown -R camsvc:camsvc /srv/in-house-camera/data
 $ sudo docker compose up -d
 ```
 
-새 서버라면 `camsvc`의 UID/GID를 확인하고 compose의 `user:` 값을 맞춥니다.
+- 새 서버라면 `camsvc`의 UID/GID를 확인하고 compose의 `user:` 값을 맞춥니다.
+- camserver가 시작할 때 `data/backups/`의 가장 최근 파일로 복원할지 묻고 백업 암호를 받습니다 **[초안]**.
+- 녹화 폴더 처리는 [시놀로지 안내 13단계](synology.md#13-복원)의 6번과 같습니다. 백업 뒤에 생긴 녹화는 지우지 않고 목록에 다시 넣습니다.
 
 ---
 
@@ -299,8 +339,9 @@ $ sudo docker compose up -d
 | `go2rtc`·`wireguard` 폴더가 root 소유 | 없는 경로를 마운트해 Docker가 root로 만듦 | 3단계처럼 미리 만들고 `chown` |
 | NFS 녹화 폴더에 쓰기 실패 | 서버와 시놀로지의 UID 불일치, NFS 권한에 서버 IP 누락 | 4-B의 3·4번 확인, `sudo -u camsvc touch`로 시험 |
 | `database is locked` / DB 손상 | 데이터 폴더를 NFS·SMB에 둠 | 데이터 폴더를 서버 로컬 디스크로 옮김 |
-| `bind: permission denied` (443) | root가 아닌 사용자가 1024 미만 포트 사용 | `cap_add: NET_BIND_SERVICE` 또는 8443 사용 |
-| `address already in use` | 다른 웹 서버(nginx 등)가 같은 포트 사용 | `sudo ss -tlnp | grep 443`로 확인 후 포트 변경 |
+| `bind: permission denied` (443 등 1024 미만 포트) | root가 아닌 사용자가 host 네트워크에서 1024 미만 포트 사용 | `CAMSERVER_HTTPS_PORT`를 8443으로 |
+| `address already in use` | 다른 프로그램이 같은 포트 사용 | `sudo ss -tlnup \| grep -E '8443\|8555'`로 확인 후 포트 변경 |
 | 영상이 검정 화면 | 8555 막힘, `CAMSERVER_ADMIN_LISTEN` 주소 틀림 | 6단계 방화벽, 실제 서버 주소 확인 |
-| 서버 재부팅 후 녹화 폴더가 비어 보임 | NFS가 컨테이너보다 늦게 붙음 | fstab의 `_netdev` 확인, camserver는 녹화 폴더가 비어 있고 DB에 기록이 있으면 녹화를 멈추고 경고 **[초안]** |
+| 서버 재부팅 후 녹화 폴더가 비어 보이고 "녹화 폴더 확인" 알림 | NFS가 컨테이너보다 늦게 붙음 | fstab의 `_netdev` 확인. camserver는 녹화 폴더의 표시 파일(`.in-house-camera-id`)이 없으면 NAS로 옮기기를 멈추고 버퍼에만 녹화하며 경고합니다. NFS가 붙으면 자동으로 이어 갑니다 **[초안]** |
+| ONVIF 검색에 카메라가 안 보임 | 방화벽이 검색 응답을 막음, 카메라 망 연결 안 됨 | 6단계의 ONVIF 검색 응답 포트 규칙 확인, 안 되면 RTSP 주소 직접 입력 |
 | 시간이 9시간 어긋남 | 시간대 미설정 | 두 컨테이너에 `TZ: Asia/Seoul` |
