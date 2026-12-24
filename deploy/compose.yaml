@@ -1,0 +1,80 @@
+# in-house-camera prototype for Linux and Synology.
+# Settings are in .env next to this file. Do not forward any port to the internet.
+name: in-house-camera
+
+services:
+  camserver:
+    image: in-house-camera:prototype
+    pull_policy: never
+    restart: unless-stopped
+    network_mode: host # WebRTC needs the real address of the server
+    user: "${PUID:?set PUID in .env}:${PGID:?set PGID in .env}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      CAMSERVER_ADMIN_LISTEN: ${ADMIN_LISTEN:?set ADMIN_LISTEN in .env}
+      CAMSERVER_CAMERA_LISTEN: ${CAMERA_LISTEN:-}
+      CAMSERVER_CAMERA_SUBNETS: ${CAMERA_SUBNETS:?set CAMERA_SUBNETS in .env}
+      CAMSERVER_HTTPS_PORT: ${HTTPS_PORT:-8443}
+      CAMSERVER_MEDIA_PORT: ${MEDIA_PORT:-8555}
+      CAMSERVER_GO2RTC_URL: http://127.0.0.1:${GO2RTC_API_PORT:-1984}
+      CAMSERVER_GO2RTC_RTSP: 127.0.0.1:${GO2RTC_RTSP_PORT:-8554}
+    volumes:
+      - type: bind
+        source: ${DATA_DIR:?set DATA_DIR in .env}
+        target: /data
+        bind: { create_host_path: false }
+      - ipc:/ipc
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/camserver", "healthcheck"]
+      interval: 10s
+      timeout: 6s
+      start_period: 20s
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81
+    restart: unless-stopped
+    networks: [cameras]
+    # Only programs on this server reach these ports, and they need the password
+    # that camserver leaves in /ipc. Do not remove 127.0.0.1.
+    ports:
+      - "127.0.0.1:${GO2RTC_API_PORT:-1984}:1984"
+      - "127.0.0.1:${GO2RTC_RTSP_PORT:-8554}:8554"
+    user: "${PUID}:${PGID}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+    # Waits for the password, then starts with limits that win over any file.
+    command:
+      - sh
+      - -c
+      - |
+        until [ -s /ipc/go2rtc.yaml ]; do sleep 1; done
+        exec go2rtc -config /ipc/go2rtc.yaml -config '{app: {modules: [api, rtsp]}, api: {listen: ":1984", local_auth: true, allow_paths: [/api, /api/streams]}, rtsp: {listen: ":8554"}, webrtc: {listen: ""}}'
+    volumes:
+      - ipc:/ipc:ro
+    tmpfs:
+      - /config:size=1m,mode=0700,uid=${PUID},gid=${PGID}
+      - /tmp:size=16m
+    logging: *logging
+
+networks:
+  cameras: {}
+
+volumes:
+  # In memory only: it holds the password between the two programs.
+  ipc:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,mode=0700,uid=${PUID},gid=${PGID}
