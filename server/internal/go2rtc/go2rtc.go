@@ -22,6 +22,9 @@ import (
 // ErrTooOld: versions before 1.9.12 ignore the limits in SafeConfig.
 var ErrTooOld = errors.New("go2rtc is older than 1.9.12")
 
+// ErrUnreachable: the go2rtc container is not running or listens elsewhere.
+var ErrUnreachable = errors.New("go2rtc does not answer")
+
 var minVersion = [3]int{1, 9, 12}
 
 // SafeConfig is given on the command line of go2rtc, after the file, so it
@@ -132,7 +135,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return fmt.Errorf("go2rtc does not answer: %w", err)
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
