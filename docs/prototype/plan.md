@@ -59,7 +59,7 @@ IP 카메라 --RTSP--> [go2rtc 컨테이너] --RTSP(비밀번호)--> [camserver 
 | go2rtc 접속 비밀번호 | 없음 (메모리) | 없음 (메모리) | camserver, go2rtc `/ipc` (tmpfs) |
 | compose 파일과 `.env` | `/srv/in-house-camera/compose` | `/volume1/docker/in-house-camera` | 붙이지 않음 |
 
-녹화가 없으므로 녹화 폴더는 이번에 만들지 않습니다. 데이터 폴더 안에는 `db/`, `secrets/`, `tls/`, `public/`이 생깁니다.
+녹화가 없으므로 녹화 폴더는 이번에 만들지 않습니다. 데이터 폴더 안에는 `db/`, `secrets/`, `public/`이 생깁니다.
 
 ### 1.5 지키는 보안 결정과 미루는 것
 
@@ -97,8 +97,8 @@ docker compose exec camserver camserver reset-login  계정 초기화 (서버 �
 | 메서드 | 경로 | 요청 → 응답 | 받는 곳 |
 |---|---|---|---|
 | GET | `/setup/status` | → `{needed}` | 관리자 |
-| POST | `/setup/account` | `{code, username, password}` → `{totp_uri}` | 관리자 |
-| POST | `/setup/confirm` | `{totp}` → 204, 세션 쿠키 | 관리자 |
+| POST | `/setup/account` | `{code, username, password}` → `{setup_token, totp_uri}` | 관리자 |
+| POST | `/setup/confirm` | `{setup_token, totp}` → 204, 세션 쿠키 | 관리자 |
 | POST | `/auth/login` | `{username, password}` → `{mfa_token}` | 관리자 |
 | POST | `/auth/mfa/totp` | `{mfa_token, code}` → 204, 세션 쿠키 | 관리자 |
 | POST | `/auth/logout` | → 204, 그 세션의 영상 끊기 | 관리자 |
@@ -120,7 +120,7 @@ docker compose exec camserver camserver reset-login  계정 초기화 (서버 �
 
 `ihcam://pair?v=1&host=<IP:8443>&pin=<인증서 공개키 SHA-256, base64url>&code=<일회용 코드>`
 
-코드는 10분 동안 한 번만 쓸 수 있습니다. 서명 대상은 `device_id`, `nonce`, SDP 본문의 SHA-256을 이은 값이고, 알고리즘은 ECDSA P-256과 SHA-256입니다.
+코드는 10분 동안 한 번만 쓸 수 있습니다. 서명 대상은 요청 경로, `device_id`, `nonce`, 본문의 SHA-256을 이은 값이고, 알고리즘은 ECDSA P-256과 SHA-256입니다.
 
 ### 2.4 안드로이드 앱
 

@@ -31,10 +31,9 @@ services:
       - ipc:/ipc
     healthcheck:
       test: ["CMD", "/usr/local/bin/camserver", "healthcheck"]
-      interval: 30s
+      interval: 10s
       timeout: 6s
-      start_period: 15s
-      start_interval: 1s
+      start_period: 20s
     logging: &logging
       driver: json-file
       options: { max-size: 10m, max-file: "3" }

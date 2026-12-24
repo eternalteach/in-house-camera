@@ -14,3 +14,11 @@
   - 시놀로지 NAS: [docs/install/synology.md](docs/install/synology.md)
   - 리눅스 서버: [docs/install/linux.md](docs/install/linux.md)
   - 윈도우 PC: [docs/install/windows.md](docs/install/windows.md)
+
+## 시제품 (M0)
+
+첫 시제품은 리눅스 서버에서 먼저 시험하고 시놀로지로 넘어갑니다. **집 안에서만 쓰고 인터넷에 열지 마세요.**
+
+- 계획과 시험 범위: [docs/prototype/plan.md](docs/prototype/plan.md)
+- 리눅스에서 켜기: [docs/prototype/linux.md](docs/prototype/linux.md)
+- 시놀로지에서 켜기: [docs/prototype/synology.md](docs/prototype/synology.md)
