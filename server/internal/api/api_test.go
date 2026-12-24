@@ -581,3 +581,18 @@ func TestResetOnTheServerOpensTheSetupAgainAndCutsSessions(t *testing.T) {
 	f.cookie = nil
 	f.setup()
 }
+
+func TestSomeoneWithoutThePasswordCannotLockTheOwnerOut(t *testing.T) {
+	f := newFixture(t)
+	f.setup()
+	f.addr = "192.168.0.66:1"
+	for range 20 {
+		if r := f.admin("POST", "/auth/mfa/totp", obj{"mfa_token": "made up", "code": "000000"}); r.code != 403 {
+			t.Fatalf("a made up login step: %d", r.code)
+		}
+	}
+	f.addr = "192.168.0.7:1"
+	if r := f.admin("POST", "/auth/mfa/totp", obj{"mfa_token": f.mfaToken(), "code": f.code()}); r.code != 204 {
+		t.Fatalf("the owner is locked out: %d", r.code)
+	}
+}

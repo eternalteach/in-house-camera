@@ -118,7 +118,7 @@ func (l *loginFlow) checkCode(token, code string, setup bool, lastUsed int64) (*
 	defer l.mu.Unlock()
 	s := l.steps[token]
 	if s == nil || s.setup != setup || !l.now().Before(s.expires) {
-		return nil, 0, errWrong
+		return nil, 0, errNoStep
 	}
 	used, ok := auth.CheckTOTP(s.owner.TOTPSecret, code, l.now(), lastUsed)
 	if !ok {
@@ -275,6 +275,8 @@ func (s *Server) authTOTP(w http.ResponseWriter, r *http.Request) error {
 			err = errWrong
 		}
 	}
+	// Only someone who knew the password counts here. Otherwise anyone at home
+	// could lock the owner out (design 7.3).
 	if errors.Is(err, errWrong) {
 		s.login.codes.Fail(account)
 		slog.Warn("wrong one-time code after the right password: the password may be known to someone else", "address", clientAddress(r))

@@ -68,6 +68,7 @@ export const api = {
 
 const messages: Record<string, string> = {
   wrong: "입력한 값이 맞지 않아요. 다시 확인해 주세요.",
+  step_expired: "로그인 시간이 지났거나 여러 번 틀렸어요. 처음부터 다시 해 주세요.",
   blocked: "여러 번 틀려서 잠시 막혔어요. 15분 뒤에 다시 해 주세요.",
   setup_closed: "이미 계정이 있어요. 새로 고침한 뒤 로그인해 주세요.",
   password_too_short: "비밀번호는 12자 이상이어야 해요.",

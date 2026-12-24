@@ -214,6 +214,7 @@ func (f failure) Error() string { return f.code }
 var (
 	errNoSession = failure{http.StatusUnauthorized, "login_needed"}
 	errWrong     = failure{http.StatusForbidden, "wrong"}
+	errNoStep    = failure{http.StatusForbidden, "step_expired"}
 	errBlocked   = failure{http.StatusTooManyRequests, "blocked"}
 	errClosed    = failure{http.StatusForbidden, "setup_closed"}
 	errFormat    = failure{http.StatusBadRequest, "bad_request"}
