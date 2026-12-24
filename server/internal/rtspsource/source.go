@@ -74,6 +74,7 @@ func (s *Source) run(ctx context.Context) {
 	for {
 		began := time.Now()
 		err := s.connect(ctx)
+		s.opt.Stream.Stop()
 		if ctx.Err() != nil {
 			return
 		}

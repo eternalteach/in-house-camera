@@ -167,3 +167,35 @@ func TestLastFrameTimeAndSound(t *testing.T) {
 		t.Fatal("sound alone counts as a picture")
 	}
 }
+
+func TestStopHidesOldPicturesAndAnotherCodecEndsTheViewer(t *testing.T) {
+	s := NewStream(time.Now)
+	s.Start(Format{Video: H264})
+	s.WriteVideo([][]byte{sps, pps, idr}, 0)
+	sub := s.Subscribe()
+	defer sub.Close()
+	next(t, sub)
+	s.Stop()
+	late := s.Subscribe()
+	defer late.Close()
+	empty(t, late) // the last picture of a camera that is off
+	if !s.LastFrame().IsZero() || s.Format() != (Format{}) {
+		t.Fatal("still looks alive")
+	}
+	s.Start(Format{Video: H264}) // the same camera is back
+	s.WriteVideo([][]byte{sps, pps, idr}, 7)
+	if f := next(t, sub); f.PTS != 7 {
+		t.Fatalf("got %+v", f)
+	}
+	select {
+	case <-sub.Gone():
+		t.Fatal("the viewer was ended")
+	default:
+	}
+	s.Start(Format{Video: H265})
+	select {
+	case <-sub.Gone():
+	default:
+		t.Fatal("a viewer negotiated for H.264 stayed on an H.265 stream")
+	}
+}

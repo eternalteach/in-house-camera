@@ -62,6 +62,10 @@ func (s *Stream) Start(f Format) {
 	s.dropCache()
 	for sub := range s.subs {
 		sub.waitKey = true
+		if f != (Format{}) && sub.format != (Format{}) && f != sub.format {
+			close(sub.gone)
+			delete(s.subs, sub)
+		}
 	}
 }
 
@@ -158,14 +162,16 @@ func (s *Stream) withParams(nalus [][]byte) [][]byte {
 // Subscription is one viewer of a stream.
 type Subscription struct {
 	stream  *Stream
+	format  Format
 	frames  chan *Frame
+	gone    chan struct{}
 	waitKey bool // guarded by stream.mu
 }
 
 func (s *Stream) Subscribe() *Subscription {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sub := &Subscription{stream: s, frames: make(chan *Frame, viewerQueue), waitKey: true}
+	sub := &Subscription{stream: s, format: s.format, frames: make(chan *Frame, viewerQueue), gone: make(chan struct{}), waitKey: true}
 	for _, f := range s.gop {
 		cached := *f
 		cached.Cached = true
@@ -176,6 +182,10 @@ func (s *Stream) Subscribe() *Subscription {
 }
 
 func (s *Subscription) Frames() <-chan *Frame { return s.frames }
+
+// Gone is closed when the camera came back with another codec. The viewer has
+// to connect again.
+func (s *Subscription) Gone() <-chan struct{} { return s.gone }
 
 func (s *Subscription) Close() {
 	s.stream.mu.Lock()
