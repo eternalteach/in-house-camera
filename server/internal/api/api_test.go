@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,16 +41,34 @@ type fixture struct {
 	t      *testing.T
 	s      *Server
 	now    time.Time
-	log    *bytes.Buffer
+	log    *lockedBuffer
 	cookie *http.Cookie
 	addr   string // of the client
 	key    []byte // TOTP secret
 }
 
+// lockedBuffer holds the log, which cameras write from the background.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
-	f := &fixture{t: t, now: time.Unix(1_800_000_000, 0), log: &bytes.Buffer{}, addr: "192.168.0.7:5555"}
+	f := &fixture{t: t, now: time.Unix(1_800_000_000, 0), log: &lockedBuffer{}, addr: "192.168.0.7:5555"}
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(f.log, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
