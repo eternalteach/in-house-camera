@@ -50,3 +50,6 @@ func totpCode(secret []byte, step int64) string {
 	value := binary.BigEndian.Uint32(sum[offset:]) & 0x7fffffff
 	return fmt.Sprintf("%06d", value%1_000_000)
 }
+
+// TOTPAt is the code an authenticator app shows at the given time.
+func TOTPAt(secret []byte, at time.Time) string { return totpCode(secret, at.Unix()/totpPeriod) }

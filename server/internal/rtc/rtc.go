@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -158,6 +160,19 @@ func (e *Engine) Viewers(camera string) int {
 		}
 	}
 	return n
+}
+
+// Sessions lists the login sessions that are watching something.
+func (e *Engine) Sessions() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	seen := map[string]bool{}
+	for _, p := range e.peers {
+		if !p.phone {
+			seen[p.Session] = true
+		}
+	}
+	return slices.Collect(maps.Keys(seen))
 }
 
 func (e *Engine) endWhere(match func(*peer) bool) int {
