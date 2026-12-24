@@ -9,8 +9,10 @@ import (
 
 func testPolicy() Policy {
 	return Policy{
-		Subnets:  []netip.Prefix{netip.MustParsePrefix("192.168.0.0/24")},
-		Reserved: func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("192.168.0.20"), netip.MustParseAddr("192.168.0.1")} },
+		Subnets: []netip.Prefix{netip.MustParsePrefix("192.168.0.0/24")},
+		Reserved: func() []netip.Addr {
+			return []netip.Addr{netip.MustParseAddr("192.168.0.20"), netip.MustParseAddr("192.168.0.1")}
+		},
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
 			switch host {
 			case "cam.lan":
