@@ -1,0 +1,19 @@
+# build output
+/server/camserver
+/web/node_modules/
+/web/dist/
+/server/internal/webui/dist/*
+!/server/internal/webui/dist/.keep
+
+# secrets and local settings never belong in this public repository
+.env
+*.key
+*.crt
+*.jks
+*.keystore
+/data/
+
+# android
+.gradle/
+build/
+local.properties
