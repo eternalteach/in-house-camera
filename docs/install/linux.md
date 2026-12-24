@@ -2,7 +2,7 @@
 
 > **초안입니다.** 아직 앱 코드가 없어서, 이미지 이름, 환경 변수 이름, 첫 실행 화면처럼 코드에 달린 부분은 바뀔 수 있습니다. 그런 부분은 **[초안]** 으로 표시했습니다.
 >
-> 시놀로지에서 Container Manager를 쓸 수 없거나, 미니 PC를 따로 두는 경우(설계 문서 10.2 B안)를 위한 안내입니다. 시놀로지에 바로 설치한다면 [시놀로지 설치 안내](synology.md)를 보세요. 설계 배경은 [설계 문서 10.5절](../design.md#105-컨테이너-구성과-마운트-경로)에 있습니다. 이 안내는 설계 문서 v0.9 기준입니다.
+> 시놀로지에서 Container Manager를 쓸 수 없거나, 미니 PC를 따로 두는 경우(설계 문서 10.2 B안)를 위한 안내입니다. 시놀로지에 바로 설치한다면 [시놀로지 설치 안내](synology.md)를 보세요. 설계 배경은 [설계 문서 10.5절](../design.md#105-컨테이너-구성과-마운트-경로)에 있습니다. 이 안내는 설계 문서 v0.11 기준입니다.
 
 명령은 Ubuntu 24.04 / Debian 12 기준입니다. `$`로 시작하는 줄은 터미널에 입력하는 명령입니다(`$`는 빼고 입력).
 
@@ -175,8 +175,6 @@ $ sudo chmod 750 /srv/in-house-camera/buffer
 
    camserver는 카메라를 등록할 때 지원하는 카메라의 시간 서버를 `192.168.50.2`로 설정합니다 **[초안]**.
 
-5. **(브라우저 카메라 페이지를 쓸 때만) 카메라 망의 DNS를 서버로 지정합니다.** 안드로이드 카메라 앱은 필요 없습니다. 카메라 망 공유기의 DHCP DNS 서버를 `192.168.50.2`로 바꾸거나, 휴대폰마다 Wi-Fi DNS를 직접 넣습니다. 방법은 [시놀로지 안내 5단계 9번](synology.md#5-카메라-전용-망-연결-구성-a-권장)과 같습니다. Ubuntu의 기본 DNS 캐시(systemd-resolved)는 `127.0.0.53`에서만 들으므로 camserver가 `192.168.50.2:53`을 여는 것과 겹치지 않습니다. dnsmasq 같은 다른 DNS 서버를 설치해 두었다면 겹칠 수 있습니다.
-
 ---
 
 ## 6. 방화벽 (ufw 예시) **[초안]**
@@ -189,7 +187,6 @@ $ sudo ufw allow from 192.168.0.0/24 to any port 8555                  # WebRTC 
 $ sudo ufw allow from 192.168.50.0/24 to any port 8443 proto tcp       # 휴대폰 카메라 송출
 $ sudo ufw allow from 192.168.50.0/24 to any port 8555
 $ sudo ufw allow from 192.168.50.0/24 to any port 123 proto udp        # 카메라 망 시간 서버
-$ sudo ufw allow from 192.168.50.0/24 to any port 53                   # 카메라 망 서버 이름 풀이 (브라우저 카메라 페이지를 쓸 때만)
 $ sudo ufw allow from 192.168.50.0/24 to any port 37020 proto udp      # ONVIF 검색 응답 [초안: 실제 포트는 설정 화면에 표시]
 $ sudo ufw route deny from 192.168.50.0/24 to 192.168.0.0/24          # 카메라 망 → 기존 망 전달 금지
 $ sudo ufw route deny from 192.168.0.0/24 to 192.168.50.0/24          # 기존 망 → 카메라 망 전달 금지
@@ -225,8 +222,7 @@ services:
       CAMSERVER_CAMERA_LISTEN: "192.168.50.2"
       CAMSERVER_GO2RTC_URL: http://127.0.0.1:1984
       CAMSERVER_LOG_LEVEL: info
-    cap_drop: [ALL]                       # 리눅스 권한 모두 버림
-    cap_add: [NET_BIND_SERVICE]           # 카메라 망 DNS(53)용. 브라우저 카메라 페이지를 쓰지 않으면 이 줄 삭제 [초안]
+    cap_drop: [ALL]                       # 리눅스 권한 모두 버림 (1024 이상 포트만 씀)
     security_opt: ["no-new-privileges:true"]
     volumes:
       - /srv/in-house-camera/data:/data
@@ -358,7 +354,6 @@ $ sudo docker compose up -d
 | NAS 녹화 폴더가 붙지 않음 (`mount error(13)` 등) | `camrec` 비밀번호 틀림, SMB 응용 프로그램 권한 없음, DSM 방화벽 445 | 4-B 시놀로지 쪽 2·5번 확인 |
 | NAS 녹화 폴더가 붙지 않음 (`mount error(95)` 등) | NAS가 SMB3나 암호화를 허용하지 않음 | 4-B 시놀로지 쪽 4번 확인 |
 | NAS 녹화 폴더에 쓰기 실패 | fstab의 `uid=`, `gid=`가 `camsvc`와 다름 | `id camsvc`로 번호 확인 후 고치고 다시 붙이기 |
-| `bind: address already in use` (53) | 서버의 다른 DNS 프로그램(dnsmasq 등)이 53을 모든 주소에서 씀 | `sudo ss -tulnp \| grep ':53 '`로 확인, 그 프로그램이 카메라 망 주소를 쓰지 않게 설정 |
 | `database is locked` / DB 손상 | 데이터 폴더를 NFS·SMB에 둠 | 데이터 폴더를 서버 로컬 디스크로 옮김 |
 | `bind: permission denied` (443 등 1024 미만 포트) | root가 아닌 사용자가 host 네트워크에서 1024 미만 포트 사용 | `CAMSERVER_HTTPS_PORT`를 8443으로 |
 | `address already in use` | 다른 프로그램이 같은 포트 사용 | `sudo ss -tlnup \| grep -E '8443\|8555'`로 확인 후 포트 변경 |
