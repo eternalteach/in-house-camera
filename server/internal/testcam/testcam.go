@@ -46,13 +46,23 @@ func (c *Camera) URL() string { return "rtsp://" + User + ":" + Password + "@" +
 // Connections is how many clients take the video right now.
 func (c *Camera) Connections() int { return int(c.playing.Load()) }
 
-// Start runs a camera on addr ("127.0.0.1:0" for any free port).
+// Start runs a camera for a test, on addr ("127.0.0.1:0" for any free port).
 func Start(t testing.TB, addr string) *Camera {
 	t.Helper()
+	c, err := New(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c
+}
+
+// New runs a camera until Stop.
+func New(addr string) (*Camera, error) {
 	if _, port, _ := net.SplitHostPort(addr); port == "0" {
 		l, err := net.Listen("tcp", addr)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		addr = l.Addr().String()
 		l.Close()
@@ -75,17 +85,16 @@ func Start(t testing.TB, addr string) *Camera {
 	c := &Camera{Addr: addr, ready: make(chan struct{}), stop: make(chan struct{})}
 	c.srv = &gortsplib.Server{Handler: c, RTSPAddress: addr}
 	if err := c.srv.Start(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	c.stream = &gortsplib.ServerStream{Server: c.srv, Desc: desc}
 	if err := c.stream.Initialize(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	close(c.ready)
 	c.wg.Add(1)
 	go c.run(desc, video, frames)
-	t.Cleanup(c.Stop)
-	return c
+	return c, nil
 }
 
 // Stop pulls the plug.
