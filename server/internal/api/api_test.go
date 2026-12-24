@@ -545,3 +545,20 @@ func TestPhoneAndAdminAPIsAreSeparate(t *testing.T) {
 		t.Errorf("one address for both: %d, %d", both.code, phone.code)
 	}
 }
+
+func TestResetOnTheServerOpensTheSetupAgainAndCutsSessions(t *testing.T) {
+	f := newFixture(t)
+	f.setup()
+	if err := f.s.opt.Store.ResetLogin(); err != nil { // what "camserver reset-login" does from another process
+		t.Fatal(err)
+	}
+	f.s.watchdogStep()
+	if r := f.admin("GET", "/cameras", nil); r.code != 401 {
+		t.Fatalf("an old session works: %d", r.code)
+	}
+	if f.s.SetupCode() == "" || f.admin("GET", "/setup/status", nil).json(t)["needed"] != true {
+		t.Fatal("the setup did not open")
+	}
+	f.cookie = nil
+	f.setup()
+}

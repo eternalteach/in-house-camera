@@ -140,9 +140,16 @@ func (s *Server) Watchdog(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.cutEndedSessions()
+			s.watchdogStep()
 		}
 	}
+}
+
+func (s *Server) watchdogStep() {
+	if err := s.login.openSetupIfNeeded(); err != nil {
+		slog.Error("cannot read the account", "reason", err)
+	}
+	s.cutEndedSessions()
 }
 
 func (s *Server) cutEndedSessions() {

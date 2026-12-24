@@ -50,13 +50,23 @@ type step struct {
 func newLoginFlow(st *store.Store, now func() time.Time) (*loginFlow, error) {
 	l := &loginFlow{store: st, now: now, passwords: auth.NewLimiter(5, now), codes: auth.NewLimiter(10, now),
 		hashing: make(chan struct{}, 2), steps: map[string]*step{}}
-	switch _, err := st.Owner(); {
-	case errors.Is(err, store.ErrNotFound):
-		l.newSetupCode()
-	case err != nil:
-		return nil, err
+	return l, l.openSetupIfNeeded()
+}
+
+// openSetupIfNeeded makes a setup code when there is no account: at the first
+// start and after a reset on the server.
+func (l *loginFlow) openSetupIfNeeded() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.code != "" {
+		return nil
 	}
-	return l, nil
+	_, err := l.store.Owner()
+	if errors.Is(err, store.ErrNotFound) {
+		l.newSetupCode()
+		return nil
+	}
+	return err
 }
 
 func (l *loginFlow) setupCode() string {
