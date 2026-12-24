@@ -66,3 +66,4 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .sessions { list-style: none; margin: 0 0 1rem; padding: 0; }
 .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
 .sessions .hint { margin: 0; }
+@media (max-width: 30rem) { header button { padding: 0.5rem 0.6rem; font-size: 0.9rem; } }
